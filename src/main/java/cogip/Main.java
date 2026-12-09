@@ -8,6 +8,7 @@ import org.hibernate.cfg.Configuration;
 import java.time.LocalDate;
 
 public class Main {
+
     public static void main(String[] args) {
         SessionFactory sf = new Configuration()
             .addAnnotatedClass(Vehicule.class)
@@ -20,9 +21,45 @@ public class Main {
             .addAnnotatedClass(Emprunt.class)
             .buildSessionFactory();
 
+        // 1) Insertion (une seule fois, si la base est vide)
         try (Session s = sf.openSession()) {
-            Transaction tx = s.beginTransaction();
+            Long nb = s.createQuery("select count(v) from Vehicule v", Long.class).getSingleResult();
+            if (nb == 0) {
+                inserer(s);
+                System.out.println("Données insérées.");
+            } else {
+                System.out.println("Base déjà remplie : insertion ignorée.");
+            }
+        }
 
+        // 2) Lectures dans une NOUVELLE session
+        try (Session s = sf.openSession()) {
+            var liste = s.createQuery(
+                "select v from Vehicule v order by v.codeParc", Vehicule.class).list();
+
+            System.out.println();
+            System.out.println("=== ÉTAT DU PARC ===");
+            for (Vehicule v : liste) {
+                System.out.printf("%-10s %-24s compteur=%-6d marge=%-6d %s%n",
+                    v.getCodeParc(), v.getClass().getSimpleName(),
+                    v.compteurCourant(), v.margeAvantRevision(), v.decision());
+            }
+
+            System.out.println();
+            System.out.println("=== BILAN JAVA ===");
+            System.out.printf("%-10s | %-10s | %-16s%n", "code_parc", "nb_releves", "compteur_courant");
+            for (Vehicule v : liste) {
+                System.out.printf("%-10s | %10d | %16d%n",
+                    v.getCodeParc(), v.getReleves().size(), v.compteurCourant());
+            }
+        }
+
+        sf.close();
+    }
+
+    private static void inserer(Session s) {
+        Transaction tx = s.beginTransaction();
+        try {
             Vehicule vt = new VoitureThermique("CG-101-AA", 30_000);
             Vehicule ve = new VoitureElectrique("CG-202-BB", 40_000);
             Vehicule ut = new UtilitaireThermique("CG-303-CC", 10_000);
@@ -51,17 +88,9 @@ public class Main {
             s.persist(new Emprunt(nora, te, LocalDate.of(2026, 3, 3)));
 
             tx.commit();
+        } catch (RuntimeException e) {
+            tx.rollback();
+            throw e;
         }
-
-        // Lectures : nouvelle session
-        try (Session s = sf.openSession()) {
-            var liste = s.createQuery("select v from Vehicule v order by v.codeParc", Vehicule.class).list();
-            for (Vehicule v : liste) {
-                System.out.printf("%-10s %-24s compteur=%d marge=%d %s%n",
-                    v.getCodeParc(), v.getClass().getSimpleName(),
-                    v.compteurCourant(), v.margeAvantRevision(), v.decision());
-            }
-        }
-        sf.close();
     }
 }
